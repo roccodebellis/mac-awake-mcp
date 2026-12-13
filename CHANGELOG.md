@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (e.g. "Approval needed: Bash"). Permission _prompts_ were already covered by the
   `Notification` hook. `AskUserQuestion` has no hook event, so it can't be caught.
 
+### Security
+
+- Update the MCP SDK to 1.32, Zod to 4.6 and the transitive dependencies flagged by
+  `npm audit` (17 advisories, 2 of them critical). The server only speaks stdio, so the
+  HTTP packages the SDK brings in were never reachable from the network.
+
 ## [0.1.0] - 2026-06-03
 
 Initial public release.
