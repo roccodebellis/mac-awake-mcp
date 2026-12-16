@@ -1,6 +1,6 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { AwakeMode } from "./awake.js";
-import { keepAwakeRefresh, liveState, status, stopAwake } from "./awake.js";
+import { keepAwakeRefresh, liveState, status, stopAllAwake, stopAwake } from "./awake.js";
 import { attentionNotification, parseHookPayload, stopNotification } from "./hook.js";
 import { flash, notify, warmFlash } from "./notify.js";
 import { createServer, SERVER_NAME, SERVER_VERSION } from "./server.js";
@@ -13,7 +13,7 @@ Usage: mac-awake-mcp <command> [options]
   serve                 Run the MCP server on stdio (default).
   keep-awake [--ttl N] [--mode presentation|compute]
                         Start/refresh keep-awake (for Claude Code hooks).
-  release               Release keep-awake now.
+  release               Release keep-awake now, for every session.
   status                Print keep-awake state + pmset assertions as JSON.
   notify --message "…" [--title "…"] [--subtitle "…"] [--sound Glass]
                         Post a Notification Center banner.
@@ -98,13 +98,14 @@ export async function runCli(argv: readonly string[]): Promise<void> {
       return serve();
 
     case "keep-awake":
-      return safe("keep-awake", () => {
-        keepAwakeRefresh(modeFlag(rest), numberFlag(rest, "--ttl", 900));
+      return safe("keep-awake", async () => {
+        const { session_id } = parseHookPayload(await readStdin());
+        keepAwakeRefresh(modeFlag(rest), numberFlag(rest, "--ttl", 900), session_id);
       });
 
     case "release":
       return safe("release", () => {
-        stopAwake();
+        stopAllAwake();
       });
 
     case "on-notification":
@@ -112,7 +113,7 @@ export async function runCli(argv: readonly string[]): Promise<void> {
         const payload = parseHookPayload(await readStdin());
         await notify(attentionNotification(payload));
         await flash(3);
-        stopAwake();
+        stopAwake(payload.session_id);
       });
 
     case "on-stop":
@@ -120,8 +121,8 @@ export async function runCli(argv: readonly string[]): Promise<void> {
         // Stop fires at the end of every turn; only announce "finished" when we
         // were actually keeping the Mac awake (i.e. a real working turn).
         const payload = parseHookPayload(await readStdin());
-        const wasWorking = liveState().active;
-        stopAwake();
+        const wasWorking = liveState(payload.session_id).active;
+        stopAwake(payload.session_id);
         if (wasWorking) {
           await notify(stopNotification(payload));
         }

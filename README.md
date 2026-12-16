@@ -54,8 +54,8 @@ see the [**user guide**](docs/usage.md).
 | Tool           | What it does                                                                                                                                                                                                                                                                     |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `stay_awake`   | Keep the Mac awake. `mode: "presentation"` (default) keeps the display on and blocks the lock; `mode: "compute"` keeps only the system awake for background work. Optional `durationMinutes` safety cap. Bound to the server process, so it auto-releases when the session ends. |
-| `let_sleep`    | Release the keep-awake assertion so the Mac can sleep/lock normally again.                                                                                                                                                                                                       |
-| `awake_status` | Report whether keep-awake is active (mode, PID, since, TTL) + the matching `pmset` assertions.                                                                                                                                                                                   |
+| `let_sleep`    | Release what `stay_awake` started in this session. Other sessions keep theirs.                                                                                                                                                                                                   |
+| `awake_status` | Report whether keep-awake is active in any session (mode, PID, since, TTL, how many hold it) + the matching `pmset` assertions.                                                                                                                                                  |
 | `notify`       | Post a Notification Center banner (`message`, `title`, `subtitle`, `sound`).                                                                                                                                                                                                     |
 | `flash`        | Flash every display a few times as a hard-to-miss visual alert (`count`).                                                                                                                                                                                                        |
 
@@ -133,6 +133,9 @@ Behaviour:
   and now needs your decision doesn't sit there silently. Then release.
 - **When Claude finishes** (`Stop`) → post a "finished" banner, then release.
 
+**Several sessions at once:** each one holds its own assertion, so a session that finishes or
+waits for you never lets the Mac sleep under another.
+
 These banners are **session-aware**: they read the project from the hook payload's `cwd` and
 put it in the title (e.g. **"Claude · P001"**), so when several Claude sessions run at once you
 can tell which one is calling. Sub-agent notifications add a `subagent: …` subtitle, the
@@ -148,7 +151,7 @@ the blocked tool.
 ```
 mac-awake-mcp serve                 # run the MCP server (stdio) — default
 mac-awake-mcp keep-awake [--ttl N] [--mode presentation|compute]
-mac-awake-mcp release
+mac-awake-mcp release               # stop keep-awake for every session
 mac-awake-mcp status
 mac-awake-mcp notify --message "…" [--title "…"] [--subtitle "…"] [--sound Glass]
 mac-awake-mcp flash [--count N]

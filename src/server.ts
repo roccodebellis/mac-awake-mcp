@@ -27,6 +27,9 @@ async function guard(body: () => Promise<CallToolResult>): Promise<CallToolResul
   }
 }
 
+/** stay_awake belongs to this server process, so it never clashes with another session's. */
+const OWNER = `mcp-${process.pid}`;
+
 /** Builds a fully configured server (transport not yet connected). */
 export function createServer(): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
@@ -60,6 +63,7 @@ export function createServer(): McpServer {
     ({ mode, durationMinutes }) =>
       guard(async () => {
         const state = startAwake({
+          owner: OWNER,
           mode,
           ttlSeconds: durationMinutes != null ? Math.round(durationMinutes * 60) : null,
           watchPid: process.pid,
@@ -79,18 +83,19 @@ export function createServer(): McpServer {
     {
       title: "Release keep-awake",
       description:
-        "Release the keep-awake assertion so the Mac can sleep and lock normally again. " +
+        "Release the keep-awake assertion started with stay_awake in this session, so the Mac can " +
+        "sleep and lock normally again. Other sessions keep theirs. " +
         "Call this when you finish a task or when you are about to wait for the user.",
       inputSchema: {},
       annotations: { readOnlyHint: false, openWorldHint: true },
     },
     () =>
       guard(async () => {
-        const result = stopAwake();
+        const result = stopAwake(OWNER);
         return ok({
           released: result.stopped,
           previousPid: result.pid,
-          ...liveState(),
+          ...liveState(OWNER),
         });
       }),
   );
@@ -100,15 +105,16 @@ export function createServer(): McpServer {
     {
       title: "Keep-awake status",
       description:
-        "Report whether keep-awake is currently active (mode, PID, since when, TTL) plus a " +
+        "Report whether keep-awake is currently active in any session (mode, PID, since when, " +
+        "TTL of the latest one, and how many hold it) plus a " +
         "snapshot of the matching macOS power assertions from `pmset`.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     () =>
       guard(async () => {
-        const { state, assertions } = await status();
-        return ok({ ...state, assertions });
+        const { state, holders, assertions } = await status();
+        return ok({ ...state, holders, assertions });
       }),
   );
 

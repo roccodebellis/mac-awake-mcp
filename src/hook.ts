@@ -27,7 +27,10 @@ export function parseHookPayload(raw: string): HookPayload {
   if (!raw.trim()) return {};
   try {
     const value: unknown = JSON.parse(raw);
-    return typeof value === "object" && value !== null ? (value as HookPayload) : {};
+    if (typeof value !== "object" || value === null) return {};
+    const payload = value as HookPayload;
+    // The session picks the state file: anything but a string must not reach it.
+    return typeof payload.session_id === "string" ? payload : { ...payload, session_id: undefined };
   } catch {
     return {};
   }

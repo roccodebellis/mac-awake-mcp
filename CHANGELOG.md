@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (e.g. "Approval needed: Bash"). Permission _prompts_ were already covered by the
   `Notification` hook. `AskUserQuestion` has no hook event, so it can't be caught.
 
+### Changed
+
+- `release` stops keep-awake for every session; `let_sleep` only what `stay_awake`
+  started in the same session. `status` and `awake_status` also report `holders`, the
+  number of sessions keeping the Mac awake.
+
+### Fixed
+
+- With several sessions open, one that finished or asked for something also let the Mac
+  sleep under the others. Each session now holds its own assertion
+  ([ADR 0007](docs/adr/0007-keep-awake-state-per-session.md)).
+- The `Stop` and `Notification` hooks no longer end an assertion started with
+  `stay_awake`, which lasts until `let_sleep`, its time cap or the end of the session.
+
 ### Security
 
 - Update the MCP SDK to 1.32, Zod to 4.6 and the transitive dependencies flagged by
