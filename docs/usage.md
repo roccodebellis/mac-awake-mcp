@@ -75,6 +75,9 @@ What the hooks do:
   permission mode only) → same flash + banner (e.g. _"Approval needed: Bash"_).
 - **When Claude finishes** (`Stop`) → post a "Finished." banner, then release.
 
+Each session holds its own assertion: one that finishes or waits for you never
+lets the Mac sleep under another.
+
 Banners are **session-aware**: the project name (from the hook payload's `cwd`)
 goes in the title, e.g. **"Claude · P001"**, so you can tell which session is
 calling when several run at once.
@@ -88,14 +91,15 @@ calling when several run at once.
 ```
 mac-awake-mcp serve                 # run the MCP server (stdio) — default
 mac-awake-mcp keep-awake [--ttl N] [--mode presentation|compute]
-mac-awake-mcp release
+mac-awake-mcp release               # stop keep-awake for every session
 mac-awake-mcp status
 mac-awake-mcp notify --message "…" [--title "…"] [--subtitle "…"] [--sound Glass]
 mac-awake-mcp flash [--count N]
 mac-awake-mcp setup                 # print MCP + hooks setup
 ```
 
-`status` prints JSON: the keep-awake state plus the matching `pmset` assertions.
+`status` prints JSON: the most recent keep-awake state, `holders` (how many
+sessions keep the Mac awake) and the matching `pmset` assertions.
 
 ## 6. Troubleshooting
 

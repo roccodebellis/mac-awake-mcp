@@ -74,6 +74,7 @@ describe("stay_awake", () => {
   it("starts presentation mode bound to this process, with no TTL by default", async () => {
     const result = await call("stay_awake", { mode: "presentation" });
     expect(startAwake).toHaveBeenCalledWith({
+      owner: `mcp-${process.pid}`,
       mode: "presentation",
       ttlSeconds: null,
       watchPid: process.pid,
@@ -91,6 +92,7 @@ describe("stay_awake", () => {
     });
     const result = await call("stay_awake", { mode: "compute", durationMinutes: 5 });
     expect(startAwake).toHaveBeenCalledWith({
+      owner: `mcp-${process.pid}`,
       mode: "compute",
       ttlSeconds: 300,
       watchPid: process.pid,
@@ -120,7 +122,7 @@ describe("stay_awake", () => {
 describe("let_sleep / awake_status", () => {
   it("let_sleep releases and reports the previous PID", async () => {
     const parsed = JSON.parse(body(await call("let_sleep")));
-    expect(stopAwake).toHaveBeenCalled();
+    expect(stopAwake).toHaveBeenCalledWith(`mcp-${process.pid}`);
     expect(parsed).toMatchObject({ released: true, previousPid: 7 });
   });
 

@@ -5,13 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // stdin, or a real MCP transport.
 const keepAwakeRefresh = vi.fn();
 const stopAwake = vi.fn();
+const stopAllAwake = vi.fn();
 const liveState = vi.fn();
 const status = vi.fn();
-vi.mock("../src/awake.js", () => ({ keepAwakeRefresh, stopAwake, liveState, status }));
+vi.mock("../src/awake.js", () => ({
+  keepAwakeRefresh,
+  stopAwake,
+  stopAllAwake,
+  liveState,
+  status,
+}));
 
 const attentionNotification = vi.fn(() => ({ message: "attention" }));
 const stopNotification = vi.fn(() => ({ message: "done" }));
-const parseHookPayload = vi.fn(() => ({}));
+const parseHookPayload = vi.fn((): { session_id?: string } => ({}));
 vi.mock("../src/hook.js", () => ({ attentionNotification, stopNotification, parseHookPayload }));
 
 const notify = vi.fn(async () => undefined);
@@ -97,12 +104,12 @@ describe("runCli dispatch", () => {
 
   it("keep-awake refreshes with the parsed mode and ttl", async () => {
     await runCli(["keep-awake", "--ttl", "100", "--mode", "compute"]);
-    expect(keepAwakeRefresh).toHaveBeenCalledWith("compute", 100);
+    expect(keepAwakeRefresh).toHaveBeenCalledWith("compute", 100, undefined);
   });
 
-  it("release stops the assertion", async () => {
+  it("release stops the assertions of every session", async () => {
     await runCli(["release"]);
-    expect(stopAwake).toHaveBeenCalled();
+    expect(stopAllAwake).toHaveBeenCalled();
   });
 
   it("on-notification notifies, flashes, then releases", async () => {
@@ -125,6 +132,18 @@ describe("runCli dispatch", () => {
     await runCli(["on-stop"]);
     expect(notify).not.toHaveBeenCalled();
     expect(stopAwake).toHaveBeenCalled();
+  });
+
+  it("hook commands act only on the session in the payload", async () => {
+    parseHookPayload.mockReturnValue({ session_id: "A" });
+    liveState.mockReturnValue({ active: true });
+    await runCli(["keep-awake"]);
+    await runCli(["on-notification"]);
+    await runCli(["on-stop"]);
+    parseHookPayload.mockReturnValue({});
+    expect(keepAwakeRefresh).toHaveBeenCalledWith("presentation", 900, "A");
+    expect(liveState).toHaveBeenCalledWith("A");
+    expect(stopAwake.mock.calls).toEqual([["A"], ["A"]]);
   });
 
   it("flash honours --count", async () => {

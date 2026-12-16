@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the OS layer so the keep-awake state machine can be tested deterministically
@@ -6,21 +7,30 @@ const spawn = vi.fn();
 const execFileSync = vi.fn();
 vi.mock("node:child_process", () => ({ spawn, execFileSync }));
 
-// A tiny in-memory stand-in for the on-disk state file.
-let fileContent: string | null = null;
-const existsSync = vi.fn(() => fileContent !== null);
-const readFileSync = vi.fn(() => {
-  if (fileContent === null) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-  return fileContent;
+// A tiny in-memory stand-in for the state directory, keyed by file name.
+const files = new Map<string, string>();
+const existsSync = vi.fn((path: string) => files.has(basename(path)));
+const readFileSync = vi.fn((path: string) => {
+  const data = files.get(basename(path));
+  if (data === undefined) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+  return data;
 });
-const writeFileSync = vi.fn((_path: string, data: string) => {
-  fileContent = data;
+const writeFileSync = vi.fn((path: string, data: string) => {
+  files.set(basename(path), data);
 });
 const mkdirSync = vi.fn();
-const rmSync = vi.fn(() => {
-  fileContent = null;
+const readdirSync = vi.fn(() => [...files.keys()]);
+const rmSync = vi.fn((path: string) => {
+  files.delete(basename(path));
 });
-vi.mock("node:fs", () => ({ existsSync, readFileSync, writeFileSync, mkdirSync, rmSync }));
+vi.mock("node:fs", () => ({
+  existsSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  mkdirSync,
+  rmSync,
+}));
 
 const run = vi.fn(async () => ({ stdout: "", stderr: "" }));
 vi.mock("../src/proc.js", () => ({ run }));
@@ -29,7 +39,7 @@ const awake = await import("../src/awake.js");
 
 /** Serialize a state object the way writeState would, to seed the fake file. */
 function seed(state: Record<string, unknown>): void {
-  fileContent = JSON.stringify(state, null, 2);
+  files.set("caffeinate.json", JSON.stringify(state, null, 2));
 }
 
 const ALIVE_PRESENTATION = {
@@ -42,7 +52,7 @@ const ALIVE_PRESENTATION = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  fileContent = null;
+  files.clear();
   spawn.mockReturnValue({ pid: 4242, unref: vi.fn() });
   execFileSync.mockReturnValue("caffeinate\n");
   vi.spyOn(process, "kill").mockReturnValue(true);
@@ -106,7 +116,7 @@ describe("liveState", () => {
   });
 
   it("returns inactive when the state file is corrupt", () => {
-    fileContent = "}{ not json";
+    files.set("caffeinate.json", "}{ not json");
     expect(awake.liveState().active).toBe(false);
   });
 });
@@ -171,6 +181,71 @@ describe("stopAwake", () => {
 
   it("is a no-op when nothing is tracked", () => {
     expect(awake.stopAwake()).toEqual({ stopped: false, pid: null });
+  });
+});
+
+describe("several sessions", () => {
+  let nextPid = 100;
+  let running: Set<number>;
+
+  beforeEach(() => {
+    nextPid = 100;
+    running = new Set();
+    spawn.mockImplementation(() => {
+      const pid = nextPid++;
+      running.add(pid);
+      return { pid, unref: vi.fn() };
+    });
+    vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (!running.has(pid)) throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      if (signal === "SIGTERM") running.delete(pid);
+      return true;
+    });
+  });
+
+  it("one session finishing leaves the other awake", () => {
+    awake.keepAwakeRefresh("presentation", 900, "A");
+    const b = awake.keepAwakeRefresh("presentation", 900, "B");
+    awake.stopAwake("A");
+    expect(awake.liveState("A").active).toBe(false);
+    expect(awake.liveState("B")).toMatchObject({ active: true, pid: b.pid });
+    expect(running.size).toBe(1);
+  });
+
+  it("a session keeps a single process when it changes mode", () => {
+    awake.keepAwakeRefresh("presentation", 900, "A");
+    awake.keepAwakeRefresh("compute", 900, "A");
+    expect(running.size).toBe(1);
+  });
+
+  it("stopAllAwake releases every session and the shared state", () => {
+    awake.startAwake();
+    awake.startAwake({ owner: "A" });
+    awake.startAwake({ owner: "B" });
+    expect(awake.stopAllAwake()).toHaveLength(3);
+    expect(running.size).toBe(0);
+    expect(files.size).toBe(0);
+  });
+
+  it("never uses the owner as a path", () => {
+    awake.startAwake({ owner: "../../etc/passwd" });
+    expect(writeFileSync.mock.calls[0]?.[0]).toMatch(
+      /mac-awake-mcp[/\\]caffeinate-[0-9a-f]{16}\.json$/,
+    );
+  });
+
+  it("status counts the holders and ignores other files", async () => {
+    files.set("flash.json", "{}");
+    awake.startAwake({ owner: "A" });
+    awake.startAwake({ owner: "B" });
+    expect(await awake.status()).toMatchObject({ state: { active: true }, holders: 2 });
+  });
+
+  it("treats a missing state directory as nothing to release", () => {
+    readdirSync.mockImplementationOnce(() => {
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    });
+    expect(awake.stopAllAwake()).toEqual([]);
   });
 });
 

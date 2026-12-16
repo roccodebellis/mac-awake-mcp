@@ -20,6 +20,10 @@ describe("parseHookPayload", () => {
     expect(parseHookPayload("not json")).toEqual({});
   });
 
+  it("drops a session_id that is not a string", () => {
+    expect(parseHookPayload('{"session_id":42,"cwd":"/x"}')).toEqual({ cwd: "/x" });
+  });
+
   it("returns {} for non-object JSON (null, number, array)", () => {
     expect(parseHookPayload("null")).toEqual({});
     expect(parseHookPayload("42")).toEqual({});
